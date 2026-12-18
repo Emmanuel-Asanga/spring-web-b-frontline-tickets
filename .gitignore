@@ -1,0 +1,12 @@
+target/
+*.class
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+.DS_Store
+
+# Local configuration
+src/main/resources/application.properties
