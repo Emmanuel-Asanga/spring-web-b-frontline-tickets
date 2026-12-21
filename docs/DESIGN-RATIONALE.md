@@ -15,9 +15,9 @@ Why the claim feature is built the way it is. The contract itself is in [API-DES
 
 **The key is checked first.** If stock were checked first, a buyer whose response was lost could retry after the last ticket sold and be told "sold out" while holding a ticket. The same applies to the sales-close rule (section 6) and to a ticket type deleted since.
 
-**Same key, different details → `422`.** A reused key with a different request is a client error, not a conflict with server state. The IETF draft recommends 422 for this, which also keeps `409` meaning "the event's state refuses the claim", so clients can tell the two apart without parsing messages. Comparison uses event, ticket type, buyer name and email; email is compared case-insensitively because `Ama@Example.com` reaches the same buyer.
+**Same key, different details → `409`.** The key is already bound to another purchase, so the request conflicts with stored state, and the brief asks for conflicts to return 409. The IETF draft suggests 422 for this case; that was the first design (decision A5), changed with the mentor so that every conflict uses the code the brief specifies. The cost: 409 now covers three situations (sold out, event started, key reused), so a client tells them apart by the `message`, not by the status code. Comparison uses event, ticket type, buyer name and email; email is compared case-insensitively because `Ama@Example.com` reaches the same buyer.
 
-**Refused requests are not recorded.** A 400, 404, 409 or 422 stores nothing, so the client may correct the problem and resend with the same key. Nothing was issued, so nothing can be duplicated.
+**Refused requests are not recorded.** A 400, 404 or 409 stores nothing, so the client may correct the problem and resend with the same key. Nothing was issued, so nothing can be duplicated.
 
 ## 2. Concurrency: no overselling, no duplicates
 
@@ -26,7 +26,7 @@ Retry safety and concurrency solve different problems: the key stops *the same r
 - **One transaction per claim.** The claim either completes fully or leaves nothing behind.
 - **Row lock on the ticket type** (`@Lock(PESSIMISTIC_WRITE)`, which Hibernate sends to PostgreSQL as `SELECT … FOR NO KEY UPDATE`). Claims for the same ticket type run one after another, so "tickets left?" and "issue one" cannot interleave. Claims for different ticket types do not wait for each other. A pessimistic lock was chosen over optimistic retry because contention is the normal case at a sell-out, exactly when retries would pile up.
 - **Key looked up twice.** Once at the start (fast replay), again after the lock: a copy of the request for the same ticket type may have committed while this one waited.
-- **Unique constraint on the key: the final guard.** Two copies aimed at *different* ticket types lock different rows and can reach the INSERT together. The database accepts one; the other's transaction is rolled back and it is answered from the winner (replay, or 422 if its details differ).
+- **Unique constraint on the key: the final guard.** Two copies aimed at *different* ticket types lock different rows and can reach the INSERT together. The database accepts one; the other's transaction is rolled back and it is answered from the winner (replay, or 409 if its details differ).
 - **Stock is counted from the claims**, not kept in a counter on `ticket_type`: there is no second number that could drift, and the existing `PUT`, which rewrites the ticket type, cannot reset it.
 
 ## 3. Status codes
@@ -36,8 +36,7 @@ Retry safety and concurrency solve different problems: the key stops *the same r
 | 201 + `Location` | Claim issued, or replayed | A resource was created; `Location` points at `GET /api/claims/{id}`. |
 | 400 + field detail | Invalid buyer details, missing/blank/oversized key, malformed JSON, non-numeric id | The request itself is wrong; `fields` names each problem, as the existing API already does. |
 | 404 | Unknown event, unknown ticket type, ticket type of another event, unknown claim | The target does not exist; same rules and messages as the existing endpoints, by reusing their services. |
-| 409 | Sold out; event already started | A valid request that conflicts with the current state of the resource. |
-| 422 | Key reused with different details | Misuse of the key (section 1). |
+| 409 | Sold out; event already started; key reused with different details | The request conflicts with the current state: no tickets left, sales closed, or the key already bound to another purchase (section 1). The `message` says which. |
 
 `GET /api/claims/{id}` is top-level rather than nested under the event: a claim must stay readable after its event or ticket type is deleted.
 
@@ -61,11 +60,11 @@ The existing `TicketType` already is a tier: it belongs to one event and has its
 
 ## 7. Error handling scope
 
-New error types (409 sold out, 409 sales closed, 422, 400 invalid key) are handled globally; only new code throws them, so existing endpoints are unaffected. Malformed JSON and non-numeric ids get the standard `ApiError` shape **on the claim endpoints only** (design note A6): the existing endpoints keep the responses the website already receives.
+New error types (409 sold out, 409 sales closed, 409 key reused, 400 invalid key) are handled globally; only new code throws them, so existing endpoints are unaffected. Malformed JSON and non-numeric ids get the standard `ApiError` shape **on the claim endpoints only** (design note A6): the existing endpoints keep the responses the website already receives.
 
 ## 8. Known limitations
 
-- **No authentication.** Anyone can claim, and anyone who knows a claim id can read it, including the buyer's email. Real use needs authentication; it was out of scope.
+- **No authentication.** Anyone can claim, and because claim ids are sequential (1, 2, 3…), anyone can read every claim, including buyers' names and emails. Real use needs authentication (and unguessable public ids); it was out of scope.
 - **No payment.** A claim issues a ticket directly; payment, holds, refunds and cancellation are out of scope (`status` allows a future state without changing the record).
 - **Idempotency keys never expire.** Fine at this scale; a production system would expire old keys.
 - **Existing `PUT`/`DELETE` and claims.** By PostgreSQL's row-locking rules, an update or delete of a ticket type waits while a claim holds that row's `FOR NO KEY UPDATE` lock; this is not covered by a dedicated test.
