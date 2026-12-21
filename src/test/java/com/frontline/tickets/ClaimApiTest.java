@@ -145,11 +145,11 @@ class ClaimApiTest {
         claim(CLAIMS, "shared-key", AMA).andExpect(status().isCreated());
 
         claim(CLAIMS, "shared-key", KOFI)
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.status").value(422))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value(containsString("Idempotency-Key")));
         claim("/api/events/1/ticket-types/1/claims", "shared-key", AMA)
-                .andExpect(status().isUnprocessableContent());
+                .andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/claims/2")).andExpect(status().isNotFound());
     }

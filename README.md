@@ -3,7 +3,8 @@
 ## What this is
 
 The Spring Boot API (Spring Boot 4.1, JDK 21) that Frontline Tickets' website uses to list
-events and the ticket types on sale, extended with a retry-safe claim-a-ticket feature: controller,
+events and the ticket types on sale, extended with a retry-safe claim-a-ticket feature that never
+oversells and stops selling an event's tickets once it has started: controller,
 service and repository layers, request and response DTOs with validation, and a global error
 handler. Data is stored in PostgreSQL, so it survives restarts; the schema and starter data are
 created by Flyway migrations in `src/main/resources/db/migration`.

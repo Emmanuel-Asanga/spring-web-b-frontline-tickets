@@ -47,8 +47,8 @@ public class ClaimController {
                     + "Idempotency-Key and the same details returns the original claim, with the same 201 status, "
                     + "body and Location, plus the header Idempotent-Replayed: true. No second ticket is issued and "
                     + "no stock is used. This holds even if the ticket type has sold out since. Reusing a key with "
-                    + "different details is refused with 422. Use a new key for every new purchase. Refused "
-                    + "requests (400, 404, 409, 422) are not recorded, so the same key can be sent again.")
+                    + "different details is refused with 409. Use a new key for every new purchase. Refused "
+                    + "requests (400, 404, 409) are not recorded, so the same key can be sent again.")
     @ApiResponse(responseCode = "201", description = "Ticket issued, or the original claim replayed for a repeated request",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ClaimResponse.class)),
             headers = {
@@ -57,14 +57,13 @@ public class ClaimController {
                             schema = @Schema(type = "string", allowableValues = "true"))
             })
     @ApiResponse(responseCode = "400", description = "Invalid buyer details, missing or invalid Idempotency-Key, "
-            + "malformed JSON or a non-numeric id; field-level detail in 'fields'",
+            + "malformed JSON or a non-numeric id; 'fields' names each field at fault (empty for malformed JSON)",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Unknown event, unknown ticket type, or a ticket type of another event",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "The ticket type is sold out, or the event has already started "
-            + "(sales close at the event's start time, local time at the venue)",
-            content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "422", description = "The Idempotency-Key was already used with different request details",
+    @ApiResponse(responseCode = "409", description = "The claim conflicts with the current state; the message says which: "
+            + "the ticket type is sold out; the event has already started (sales close at its start time, local time at "
+            + "the venue); or the Idempotency-Key was already used for a different request",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<ClaimResponse> claim(
             @PathVariable Long eventId,
