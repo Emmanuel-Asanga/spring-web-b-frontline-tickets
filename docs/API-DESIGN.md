@@ -38,13 +38,14 @@ Errors use the existing `ApiError` shape `{timestamp, status, error, message, fi
 | Invalid body, missing/blank `Idempotency-Key`, malformed JSON | **400**, field-level detail in `fields` **(A6)** |
 | Unknown event, unknown ticket type, ticket type of another event, unknown claim | **404** |
 | Ticket type sold out | **409** |
+| Event has already started: sales close at its start time (see 8) | **409** |
 | Same key, different details | **422** **(A5)** |
 
 ## 5. Retry safety
 The client cannot be sure a claim succeeded if the response is lost, so it retries with the **same key**; a genuinely new purchase uses a **new key**. The server stores each key with the claim it produced and a fingerprint of the request (event, ticket type, name, email compared case-insensitively). For every claim the service, in one indivisible step:
 1. validates the request (400; invalid requests change nothing);
 2. **looks up the key first**: same key + same details → returns the stored claim, creating nothing and using no stock; same key + different details → 422;
-3. otherwise checks the event and ticket type (404) and stock (409);
+3. otherwise checks the event and ticket type (404), that the event has not started (409) and stock (409);
 4. creates the claim and records the key together.
 
 Because the key is checked before stock and existence, a retry that arrives after the last ticket sold still receives the buyer's original ticket, not a false "sold out". Refused requests are not stored, so their retries are simply evaluated again; nothing was issued, so nothing can be duplicated.
@@ -54,6 +55,9 @@ Tickets remaining = ticket type `capacity` − issued claims for it; at zero the
 
 ## 7. Future ticket categories
 Standard, VIP and later categories are ticket types created with the existing `POST /api/events/{eventId}/ticket-types`, each with its own price and capacity. Claims and stock are per ticket type, so adding categories needs no change to the claim API.
+
+## 8. Improvement beyond the brief: sales close when the event starts
+Without this rule the API would issue a ticket for an event that has already begun or ended (Highlife Night, 19 December 2026, is one), which leads to refunds and disputes. Claims are refused with 409 from the event's start time onwards; a claim exactly at the start time is refused. Event times are stored without a time zone and are read as local time at the venues, `Africa/Accra` (setting `frontline.time-zone`). A retry of a claim made before the start still returns the original ticket, because the key is checked first. The existing endpoints are unchanged.
 
 ## Assumptions (approved with the design)
 - **A1 Storage (revised with the mentor).** All data (events, ticket types and claims) is stored in **PostgreSQL**, so claim history survives restarts. The schema and starter data are created by versioned migrations; the database password is read from a local `.env` file and never committed. The API contract above is unchanged by this decision. *(Originally: in memory, lost on restart.)*

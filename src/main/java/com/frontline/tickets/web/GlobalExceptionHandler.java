@@ -3,6 +3,7 @@ package com.frontline.tickets.web;
 import com.frontline.tickets.exception.IdempotencyKeyReusedException;
 import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;
+import com.frontline.tickets.exception.SalesClosedException;
 import com.frontline.tickets.exception.SoldOutException;
 import com.frontline.tickets.model.IdempotencyKey;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(SoldOutException.class)
     public ResponseEntity<ApiError> soldOut(SoldOutException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(SalesClosedException.class)
+    public ResponseEntity<ApiError> salesClosed(SalesClosedException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
     }
 
