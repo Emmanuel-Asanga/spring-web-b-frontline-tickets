@@ -16,13 +16,13 @@ All tests run on a test clock fixed at **1 December 2026, 12:00 Accra time** (be
 
 ## What is covered
 
-50 tests, all passing on PostgreSQL 18 (development machine) and PostgreSQL 16 (CI).
+51 tests, all passing on PostgreSQL 18 (development machine) and PostgreSQL 16 (CI).
 
 | Class | Tests | What it proves |
 |---|---|---|
 | `EventApiTest` | 5 | The original event endpoints. **Unchanged from the starter.** |
 | `TicketTypeApiTest` | 7 | The original ticket type endpoints. **Unchanged from the starter.** |
-| `ClaimApiTest` | 20 | The claim contract end to end: successful claim and its `Location`; reading a claim; **retry returns the original claim**; **retries do not use up tickets**; email case ignored for retries; **retry after sell-out still returns the original ticket**; same key with different details → 422; refused requests do not use up the key; sold out → 409; unknown event, ticket type, another event's ticket type and unknown claim → 404; invalid buyer details, missing/blank/oversized key, malformed JSON and non-numeric id → 400 with the standard error shape; a claim keeps what was bought after its ticket type is edited and deleted; lowering capacity below tickets issued keeps them and refuses new claims; existing endpoints keep their own malformed-body response. |
+| `ClaimApiTest` | 21 | The claim contract end to end: successful claim and its `Location`; reading a claim; **retry returns the original claim**; **the replayed and read-back bodies are identical to the first, character for character, even when the clock has nanoseconds**; **retries do not use up tickets**; email case ignored for retries; **retry after sell-out still returns the original ticket**; same key with different details → 422; refused requests do not use up the key; sold out → 409; unknown event, ticket type, another event's ticket type and unknown claim → 404; invalid buyer details, missing/blank/oversized key, malformed JSON and non-numeric id → 400 with the standard error shape; a claim keeps what was bought after its ticket type is edited and deleted; lowering capacity below tickets issued keeps them and refuses new claims; existing endpoints keep their own malformed-body response. |
 | `ClaimSalesWindowTest` | 6 | Improvement: sold one second before the start; **refused at the exact start time**; refused after the start with nothing stored; a retry after the start returns the ticket bought before; other events still sell; claim time comes from the application clock. |
 | `ClaimConcurrencyTest` | 3 | Threads released at the same instant against the real database: **40 buyers for 5 tickets → exactly 5 issued**; 20 identical requests → 1 claim and 19 replays; one key sent to two ticket types at once → 1 claim. |
 | `ClaimRollbackTest` | 2 | Forces the race the unique constraint exists for: the losing transaction is **rolled back, leaves nothing behind**, and is answered from the winner (replay, or 422 if its details differ). |
@@ -41,6 +41,7 @@ During development the key protections were removed on purpose and the tests wer
 | Stock checked before the idempotency key | `retryAfterSellOutStillReturnsTheOriginalTicket` failed: 409 instead of the original 201 |
 | Sales-close check removed | 2 `ClaimSalesWindowTest` tests failed |
 | Sales closed only *after* the start time (off by one) | `refusesAClaimAtTheExactStartTime` failed |
+| *A real defect, found in an external review:* the claim time was saved with nanoseconds, while PostgreSQL stores microseconds | `aRetryReturnsExactlyTheSameBodyEvenWhenTheClockHasNanoseconds` failed on that code (first response `…00.123456789Z`, replay `…00.123457Z`); fixed by recording the time to the microsecond |
 
 ### End-to-end check of the running application (21 December 2026)
 
