@@ -65,6 +65,7 @@ original tests still pass unchanged. The claim endpoints are designed in `docs/A
 ## Documentation
 
 - [docs/API-DESIGN.md](docs/API-DESIGN.md): the reviewed API design for claiming a ticket
+- [docs/DATA-MODEL.md](docs/DATA-MODEL.md): conceptual and logical ERDs (Crow's Foot) and the physical schema decisions
 - [docs/DESIGN-RATIONALE.md](docs/DESIGN-RATIONALE.md): why it is built this way, and known limitations
 - [docs/TESTING.md](docs/TESTING.md): how to run the tests, what they cover and what they do not
 
