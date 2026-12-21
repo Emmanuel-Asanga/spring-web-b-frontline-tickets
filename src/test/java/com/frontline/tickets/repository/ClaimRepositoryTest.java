@@ -1,10 +1,12 @@
 package com.frontline.tickets.repository;
 
 import com.frontline.tickets.model.Claim;
-import com.frontline.tickets.model.ClaimFingerprint;
 import com.frontline.tickets.model.ClaimStatus;
-import com.frontline.tickets.model.IdempotencyKey;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -12,52 +14,62 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-// The repository plays the role a database unique constraint would: a key or ticket reference
-// can be recorded once, and a refused save leaves no trace.
+// What the database itself guarantees, independent of the service: an idempotency key and a
+// ticket reference can each be stored once, and a claim outlives its event and ticket type.
+@SpringBootTest
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class ClaimRepositoryTest {
 
-    private final ClaimRepository repository = new ClaimRepository();
+    @Autowired
+    private ClaimRepository claims;
+
+    @Autowired
+    private EventRepository events;
 
     @Test
-    void storesAClaimWithItsKeyAndCountsItAgainstTheTicketType() {
-        Claim saved = repository.save(claim("FT-AAAA1111"), new IdempotencyKey("key-one"), fingerprint());
+    void storesAClaimAndCountsItAgainstItsTicketType() {
+        Claim saved = claims.saveAndFlush(claim("FT-AAAA2222", "key-one"));
 
-        assertThat(saved.getId()).isEqualTo(1L);
-        assertThat(repository.findById(1L)).contains(saved);
-        assertThat(repository.findByIdempotencyKey(new IdempotencyKey("key-one")))
-                .hasValueSatisfying(record -> assertThat(record.claimId()).isEqualTo(1L));
-        assertThat(repository.countIssuedByTicketTypeId(3L)).isEqualTo(1);
+        assertThat(saved.getId()).isNotNull();
+        assertThat(claims.findByIdempotencyKey("key-one")).hasValueSatisfying(
+                found -> assertThat(found.getTicketReference()).isEqualTo("FT-AAAA2222"));
+        assertThat(claims.countByTicketTypeId(3L)).isEqualTo(1);
     }
 
     @Test
-    void refusesASecondClaimForTheSameKeyAndStoresNothing() {
-        repository.save(claim("FT-AAAA1111"), new IdempotencyKey("key-one"), fingerprint());
+    void databaseRefusesASecondClaimWithTheSameKey() {
+        claims.saveAndFlush(claim("FT-AAAA2222", "key-one"));
 
-        assertThatThrownBy(() -> repository.save(claim("FT-BBBB2222"), new IdempotencyKey("key-one"), fingerprint()))
-                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> claims.saveAndFlush(claim("FT-BBBB3333", "key-one")))
+                .isInstanceOf(DataIntegrityViolationException.class);
 
-        assertThat(repository.count()).isEqualTo(1);
-        assertThat(repository.countIssuedByTicketTypeId(3L)).isEqualTo(1);
-        assertThat(repository.existsByTicketReference("FT-BBBB2222")).isFalse();
+        assertThat(claims.count()).isEqualTo(1);
+        assertThat(claims.existsByTicketReference("FT-BBBB3333")).isFalse();
     }
 
     @Test
-    void refusesADuplicateTicketReferenceAndStoresNothing() {
-        repository.save(claim("FT-AAAA1111"), new IdempotencyKey("key-one"), fingerprint());
+    void databaseRefusesADuplicateTicketReference() {
+        claims.saveAndFlush(claim("FT-AAAA2222", "key-one"));
 
-        assertThatThrownBy(() -> repository.save(claim("FT-AAAA1111"), new IdempotencyKey("key-two"), fingerprint()))
-                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> claims.saveAndFlush(claim("FT-AAAA2222", "key-two")))
+                .isInstanceOf(DataIntegrityViolationException.class);
 
-        assertThat(repository.count()).isEqualTo(1);
-        assertThat(repository.findByIdempotencyKey(new IdempotencyKey("key-two"))).isEmpty();
+        assertThat(claims.count()).isEqualTo(1);
+        assertThat(claims.findByIdempotencyKey("key-two")).isEmpty();
     }
 
-    private static Claim claim(String reference) {
-        return new Claim(null, reference, ClaimStatus.ISSUED, 2L, "Tech in Kumasi", 3L, "Conference pass",
+    @Test
+    void aClaimOutlivesItsEventAndTicketType() {
+        Claim saved = claims.saveAndFlush(claim("FT-AAAA2222", "key-one"));
+
+        events.deleteById(2L); // also removes the event's ticket types
+
+        assertThat(claims.findById(saved.getId())).hasValueSatisfying(
+                kept -> assertThat(kept.getTicketTypeName()).isEqualTo("Conference pass"));
+    }
+
+    private static Claim claim(String reference, String key) {
+        return new Claim(reference, key, ClaimStatus.ISSUED, 2L, "Tech in Kumasi", 3L, "Conference pass",
                 new BigDecimal("300.00"), "Ama Mensah", "ama@example.com", Instant.now());
-    }
-
-    private static ClaimFingerprint fingerprint() {
-        return ClaimFingerprint.of(2L, 3L, "Ama Mensah", "ama@example.com");
     }
 }

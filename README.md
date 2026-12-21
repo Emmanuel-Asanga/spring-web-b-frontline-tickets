@@ -6,19 +6,26 @@ and how your work is assessed.
 
 ## What this is
 
-The working, layered Spring Boot API (Spring Boot 4.1, JDK 21) that Frontline Tickets'
-website uses today to list events and the ticket types on sale: controller, service and
-repository layers, request and response DTOs with validation, and a global error handler.
-It stores data in memory.
+The Spring Boot API (Spring Boot 4.1, JDK 21) that Frontline Tickets' website uses to list
+events and the ticket types on sale, extended with a retry-safe claim-a-ticket feature: controller,
+service and repository layers, request and response DTOs with validation, and a global error
+handler. Data is stored in PostgreSQL, so it survives restarts; the schema and starter data are
+created by Flyway migrations in `src/main/resources/db/migration`.
 
 ## Running it
 
-Needs JDK 21 and Maven.
+Needs JDK 21, Maven and PostgreSQL 16. The simplest way to get PostgreSQL is Docker.
 
 ```bash
+cp .env.example .env     # then set your own DB_PASSWORD in .env (never commit .env)
+docker compose up -d     # PostgreSQL with the app database and the test database
 mvn spring-boot:run      # starts the API on http://localhost:8080
-mvn test                 # runs the existing tests
+mvn test                 # runs all tests against the test database
 ```
+
+The database password is read from `.env` or from the `DB_PASSWORD` environment variable; it is
+never stored in a tracked file. Tests use a separate database (`frontline_tickets_test`), which is
+wiped and rebuilt from the migrations for each test context, so they never touch your data.
 
 The API description is at `http://localhost:8080/swagger-ui.html`.
 
@@ -36,9 +43,11 @@ The API description is at `http://localhost:8080/swagger-ui.html`.
 | POST | `/api/events/{eventId}/ticket-types` | Add a ticket type |
 | PUT | `/api/events/{eventId}/ticket-types/{id}` | Change a ticket type |
 | DELETE | `/api/events/{eventId}/ticket-types/{id}` | Remove a ticket type |
+| POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket (requires an `Idempotency-Key` header; retry-safe) |
+| GET | `/api/claims/{claimId}` | Read a claim |
 
-The website depends on these endpoints, and the existing tests describe how they
-behave today. Both must still hold when you are done.
+The website depends on the first ten endpoints; they behave exactly as before, and their
+original tests still pass unchanged. The claim endpoints are designed in `docs/API-DESIGN.md`.
 
 ## What to hand in
 

@@ -11,6 +11,7 @@ target/
 # Secrets: keep them in a local .env file, never in Git
 .env
 .env.*
+!.env.example
 
 # Agent skills (installed locally)
 .agents/

@@ -1,33 +1,65 @@
 package com.frontline.tickets.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
  * One ticket issued to one buyer for one ticket type of one event.
  *
- * <p>A claim is a historical record: it is immutable and never edited or deleted. The event name,
- * ticket type name and price are copied in at the moment of claiming, so the record still reads
- * correctly after the event or ticket type is changed or deleted through the existing endpoints.
+ * <p>A claim is a historical record: it is never edited or deleted, and the class offers no way to
+ * change it. The event name, ticket type name and price are copied in at the moment of claiming,
+ * so the record still reads correctly after the event or ticket type is changed or deleted through
+ * the existing endpoints. The idempotency key that produced it is stored with it, and the database
+ * allows each key only once.
  */
+@Entity
+@Table(name = "claim")
 public class Claim {
-    private final Long id;
-    private final String ticketReference;
-    private final ClaimStatus status;
-    private final Long eventId;
-    private final String eventName;
-    private final Long ticketTypeId;
-    private final String ticketTypeName;
-    private final BigDecimal price;
-    private final String buyerName;
-    private final String buyerEmail;
-    private final Instant claimedAt;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(name = "ticket_reference", nullable = false, updatable = false)
+    private String ticketReference;
+    @Column(name = "idempotency_key", nullable = false, updatable = false)
+    private String idempotencyKey;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private ClaimStatus status;
+    @Column(name = "event_id", nullable = false, updatable = false)
+    private Long eventId;
+    @Column(name = "event_name", nullable = false, updatable = false)
+    private String eventName;
+    @Column(name = "ticket_type_id", nullable = false, updatable = false)
+    private Long ticketTypeId;
+    @Column(name = "ticket_type_name", nullable = false, updatable = false)
+    private String ticketTypeName;
+    @Column(nullable = false, updatable = false)
+    private BigDecimal price;
+    @Column(name = "buyer_name", nullable = false, updatable = false)
+    private String buyerName;
+    @Column(name = "buyer_email", nullable = false, updatable = false)
+    private String buyerEmail;
+    @Column(name = "claimed_at", nullable = false, updatable = false)
+    private Instant claimedAt;
 
-    public Claim(Long id, String ticketReference, ClaimStatus status,
+    /** For JPA only. */
+    protected Claim() {
+    }
+
+    public Claim(String ticketReference, String idempotencyKey, ClaimStatus status,
                  Long eventId, String eventName, Long ticketTypeId, String ticketTypeName, BigDecimal price,
                  String buyerName, String buyerEmail, Instant claimedAt) {
-        this.id = id;
         this.ticketReference = ticketReference;
+        this.idempotencyKey = idempotencyKey;
         this.status = status;
         this.eventId = eventId;
         this.eventName = eventName;
@@ -39,14 +71,14 @@ public class Claim {
         this.claimedAt = claimedAt;
     }
 
-    /** A copy of this claim carrying the identifier assigned by the repository. */
-    public Claim withId(Long newId) {
-        return new Claim(newId, ticketReference, status, eventId, eventName, ticketTypeId, ticketTypeName, price,
-                buyerName, buyerEmail, claimedAt);
+    /** The request details this claim was issued for, used to recognise a retry of the same request. */
+    public ClaimFingerprint fingerprint() {
+        return ClaimFingerprint.of(eventId, ticketTypeId, buyerName, buyerEmail);
     }
 
     public Long getId() { return id; }
     public String getTicketReference() { return ticketReference; }
+    public String getIdempotencyKey() { return idempotencyKey; }
     public ClaimStatus getStatus() { return status; }
     public Long getEventId() { return eventId; }
     public String getEventName() { return eventName; }

@@ -1,13 +1,32 @@
 package com.frontline.tickets.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
 import java.math.BigDecimal;
 
+@Entity
+@Table(name = "ticket_type")
 public class TicketType {
-    private final Long id;
-    private final Long eventId;
-    private final String name;
-    private final BigDecimal price;
-    private final int capacity;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(name = "event_id", nullable = false)
+    private Long eventId;
+    @Column(nullable = false)
+    private String name;
+    @Column(nullable = false)
+    private BigDecimal price;
+    @Column(nullable = false)
+    private int capacity;
+
+    /** For JPA only. */
+    protected TicketType() {
+    }
 
     public TicketType(Long id, Long eventId, String name, BigDecimal price, int capacity) {
         this.id = id;

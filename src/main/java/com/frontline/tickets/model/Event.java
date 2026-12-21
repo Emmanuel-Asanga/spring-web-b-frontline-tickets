@@ -1,12 +1,30 @@
 package com.frontline.tickets.model;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
 import java.time.LocalDateTime;
 
+@Entity
+@Table(name = "event")
 public class Event {
-    private final Long id;
-    private final String name;
-    private final String venue;
-    private final LocalDateTime startsAt;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false)
+    private String name;
+    @Column(nullable = false)
+    private String venue;
+    @Column(name = "starts_at", nullable = false)
+    private LocalDateTime startsAt;
+
+    /** For JPA only. */
+    protected Event() {
+    }
 
     public Event(Long id, String name, String venue, LocalDateTime startsAt) {
         this.id = id;

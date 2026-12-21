@@ -1,6 +1,7 @@
 package com.frontline.tickets.service;
 
 import com.frontline.tickets.dto.ClaimRequest;
+import com.frontline.tickets.exception.IdempotencyKeyReusedException;
 import com.frontline.tickets.exception.SoldOutException;
 import com.frontline.tickets.model.IdempotencyKey;
 import com.frontline.tickets.repository.ClaimRepository;
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// Many threads released at the same instant against the real service and repository.
+// Many threads released at the same instant against the real service and a real PostgreSQL database.
 // Seed data: ticket type 3 ("Conference pass", event 2) has a capacity of 5.
 @SpringBootTest
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -61,7 +62,7 @@ class ClaimConcurrencyTest {
         }
         assertThat(issued).isEqualTo(CAPACITY);
         assertThat(soldOut).isEqualTo(buyers - CAPACITY);
-        assertThat(repository.countIssuedByTicketTypeId(TICKET_TYPE_ID)).isEqualTo(CAPACITY);
+        assertThat(repository.countByTicketTypeId(TICKET_TYPE_ID)).isEqualTo(CAPACITY);
         assertThat(repository.count()).isEqualTo(CAPACITY);
     }
 
@@ -95,7 +96,43 @@ class ClaimConcurrencyTest {
         assertThat(created).isEqualTo(1);
         assertThat(replayed).isEqualTo(copies - 1);
         assertThat(repository.count()).isEqualTo(1);
-        assertThat(repository.countIssuedByTicketTypeId(TICKET_TYPE_ID)).isEqualTo(1);
+        assertThat(repository.countByTicketTypeId(TICKET_TYPE_ID)).isEqualTo(1);
+    }
+
+    @Test
+    void oneKeySentToTwoTicketTypesAtOnceStillCreatesOneClaim() throws Exception {
+        // Requests for different ticket types lock different rows, so they can reach the INSERT
+        // together; only the unique constraint on the key stops a second claim.
+        int copies = 20;
+        IdempotencyKey key = new IdempotencyKey("one-key-two-ticket-types");
+        ClaimRequest request = new ClaimRequest("Ama Mensah", "ama@example.com");
+        List<Callable<ClaimOutcome>> attempts = new ArrayList<>();
+        for (int i = 0; i < copies; i++) {
+            boolean conference = i % 2 == 0;
+            attempts.add(() -> service.claim(conference ? EVENT_ID : 1L, conference ? TICKET_TYPE_ID : 1L, key, request));
+        }
+
+        List<Future<ClaimOutcome>> results = runAllAtOnce(attempts);
+
+        int created = 0;
+        int replayed = 0;
+        int refused = 0;
+        for (Future<ClaimOutcome> result : results) {
+            try {
+                ClaimOutcome outcome = result.get();
+                if (outcome.replayed()) {
+                    replayed++;
+                } else {
+                    created++;
+                }
+            } catch (java.util.concurrent.ExecutionException e) {
+                assertThat(e.getCause()).isInstanceOf(IdempotencyKeyReusedException.class);
+                refused++;
+            }
+        }
+        assertThat(created).isEqualTo(1);
+        assertThat(created + replayed + refused).isEqualTo(copies);
+        assertThat(repository.count()).isEqualTo(1);
     }
 
     /** Starts every task on its own thread and releases them together, to maximise overlap. */
