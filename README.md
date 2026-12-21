@@ -1,9 +1,5 @@
 # Frontline Tickets: Events API
 
-Starter repository for the **Spring Web Fundamentals** applied lab. Read the lab
-brief alongside this repository; it explains the business, what you must deliver,
-and how your work is assessed.
-
 ## What this is
 
 The Spring Boot API (Spring Boot 4.1, JDK 21) that Frontline Tickets' website uses to list
@@ -72,6 +68,3 @@ original tests still pass unchanged. The claim endpoints are designed in `docs/A
 - [docs/DESIGN-RATIONALE.md](docs/DESIGN-RATIONALE.md): why it is built this way, and known limitations
 - [docs/TESTING.md](docs/TESTING.md): how to run the tests, what they cover and what they do not
 
-## What to hand in
-
-See the lab brief. You will talk through your work in a live review.
