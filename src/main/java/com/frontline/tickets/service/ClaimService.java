@@ -5,6 +5,7 @@ import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.EventResponse;
 import com.frontline.tickets.exception.IdempotencyKeyReusedException;
 import com.frontline.tickets.exception.NotFoundException;
+import com.frontline.tickets.exception.SalesClosedException;
 import com.frontline.tickets.exception.SoldOutException;
 import com.frontline.tickets.model.Claim;
 import com.frontline.tickets.model.ClaimFingerprint;
@@ -18,12 +19,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
- * Issues tickets. This class owns the claim rules: retry safety, sold-out refusal and protection
- * against overselling.
+ * Issues tickets. This class owns the claim rules: retry safety, sold-out refusal, closing sales
+ * when the event starts, and protection against overselling.
+ *
+ * <p>Claims close when the event starts (time from the application {@link Clock}).
  *
  * <p>Each claim runs in one database transaction, so it either completes fully or leaves nothing
  * behind. Inside it, the ticket type's row is locked before its tickets are counted, so claims for
@@ -42,15 +47,17 @@ public class ClaimService {
     private final EventService events;
     private final TicketTypeService ticketTypes;
     private final TransactionTemplate transactions;
+    private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
     public ClaimService(ClaimRepository claims, TicketTypeRepository ticketTypeRows, EventService events,
-                        TicketTypeService ticketTypes, TransactionTemplate transactions) {
+                        TicketTypeService ticketTypes, TransactionTemplate transactions, Clock clock) {
         this.claims = claims;
         this.ticketTypeRows = ticketTypeRows;
         this.events = events;
         this.ticketTypes = ticketTypes;
         this.transactions = transactions;
+        this.clock = clock;
     }
 
     public ClaimOutcome claim(Long eventId, Long ticketTypeId, IdempotencyKey key, ClaimRequest request) {
@@ -95,16 +102,24 @@ public class ClaimService {
             return replay(previous.get(), fingerprint);
         }
 
-        // 5. Refuse when every ticket of this type has been issued.
+        // 5. Sales close when the event starts: a claim at or after the start time is refused.
+        //    Checked after the second key lookup, so a purchase completed just before the start is
+        //    still returned to its retry rather than refused.
+        if (!LocalDateTime.now(clock).isBefore(event.startsAt())) {
+            throw new SalesClosedException("Event " + eventId + " started at " + event.startsAt()
+                    + "; its tickets can no longer be claimed");
+        }
+
+        // 6. Refuse when every ticket of this type has been issued.
         if (claims.countByTicketTypeId(ticketTypeId) >= ticketType.getCapacity()) {
             throw new SoldOutException("Ticket type " + ticketTypeId + " for event " + eventId + " is sold out");
         }
 
-        // 6. Record the claim. saveAndFlush sends the INSERT now, so a duplicate key is detected
+        // 7. Record the claim. saveAndFlush sends the INSERT now, so a duplicate key is detected
         //    inside this transaction rather than at commit.
         Claim claim = new Claim(newTicketReference(), key.value(), ClaimStatus.ISSUED,
                 event.id(), event.name(), ticketType.getId(), ticketType.getName(), ticketType.getPrice(),
-                request.buyerName().trim(), request.buyerEmail().trim(), Instant.now());
+                request.buyerName().trim(), request.buyerEmail().trim(), Instant.now(clock));
         return new ClaimOutcome(toResponse(claims.saveAndFlush(claim)), false);
     }
 

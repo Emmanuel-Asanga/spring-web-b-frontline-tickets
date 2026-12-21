@@ -61,7 +61,8 @@ public class ClaimController {
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Unknown event, unknown ticket type, or a ticket type of another event",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "The ticket type is sold out",
+    @ApiResponse(responseCode = "409", description = "The ticket type is sold out, or the event has already started "
+            + "(sales close at the event's start time, local time at the venue)",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "422", description = "The Idempotency-Key was already used with different request details",
             content = @Content(mediaType = JSON, schema = @Schema(implementation = ApiError.class)))
