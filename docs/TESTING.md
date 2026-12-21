@@ -8,13 +8,15 @@ Tests run against a real PostgreSQL. They use a separate database, `frontline_ti
 mvn test
 ```
 
+**Never point `TEST_DB_URL` at a database whose data you need:** the tests wipe the test database on every run.
+
 Tests also run in CI (GitHub Actions) on every push and pull request to `main`, against a PostgreSQL service container.
 
 All tests run on a test clock fixed at **1 December 2026, 12:00 Accra time** (before both seeded events), so results do not depend on the real date. Individual tests move it when time matters.
 
 ## What is covered
 
-48 tests, all passing on PostgreSQL 18 (development machine) and PostgreSQL 16 (CI).
+50 tests, all passing on PostgreSQL 18 (development machine) and PostgreSQL 16 (CI).
 
 | Class | Tests | What it proves |
 |---|---|---|
@@ -26,6 +28,7 @@ All tests run on a test clock fixed at **1 December 2026, 12:00 Accra time** (be
 | `ClaimRollbackTest` | 2 | Forces the race the unique constraint exists for: the losing transaction is **rolled back, leaves nothing behind**, and is answered from the winner (replay, or 422 if its details differ). |
 | `ClaimRepositoryTest` | 4 | Database guarantees on their own: the key and the ticket reference are each unique; a claim outlives its event and ticket type. |
 | `ClaimOpenApiTest` | 1 | The generated OpenAPI documents the required key header, both response headers, and 400/404/409/422 with the `ApiError` schema. |
+| `ExistingEndpointsOpenApiTest` | 2 | The generated OpenAPI of the original endpoints matches their real responses: 201 with `Location` (not 200) for creates, 204 for deletes, and 400/404 with the `ApiError` schema. |
 
 ## Do the tests prove anything?
 
@@ -39,6 +42,10 @@ During development the key protections were removed on purpose and the tests wer
 | Sales-close check removed | 2 `ClaimSalesWindowTest` tests failed |
 | Sales closed only *after* the start time (off by one) | `refusesAClaimAtTheExactStartTime` failed |
 
+### End-to-end check of the running application (21 December 2026)
+
+The application was started on its own (outside the test framework) against an empty PostgreSQL database with the real clock and called over HTTP, inspecting the database after each step: a claim returned 201 with its `Location`; a retry returned the same claim with `Idempotent-Replayed: true` and left exactly one row; the same key with another buyer returned 422; a new key created a second claim; invalid input, unknown resources and a started event returned 400, 404 and 409. **40 simultaneous requests for the last 3 tickets produced exactly 3 claims** (37 × 409, 5 of 5 issued, no duplicate keys), and **20 simultaneous copies of one request produced one claim** and 19 replays. A VIP ticket type created through the existing endpoint could be claimed at its own price, and claims kept their event name, ticket type name and price after the ticket type and event were edited and deleted.
+
 Restart survival was checked by hand once: a claim was made, the application fully stopped and started again, and the claim was still returned; retrying it returned `Idempotent-Replayed: true`, and the starter data was not loaded twice.
 
 ## What is not covered
@@ -46,6 +53,6 @@ Restart survival was checked by hand once: a claim was made, the application ful
 - **Concurrency tests are probabilistic.** They release many threads at once and assert the invariants, but cannot force every interleaving. The one rare race that matters most (two copies reaching the INSERT together) is therefore also forced deterministically in `ClaimRollbackTest`.
 - **Time zone.** Accra is UTC+0, so the tests cannot tell "Accra time" apart from UTC; a wrong zone setting would not be detected.
 - **Existing `PUT`/`DELETE` racing a claim** on the same ticket type: relies on PostgreSQL row locking, no dedicated test.
-- **Restart survival is not automated**; it was checked manually as described above.
+- **Restart survival and the HTTP-level checks are not automated**; they were checked manually as described above.
 - **No load or performance testing**, and no test of behaviour when the database is unavailable.
 - **API tests use MockMvc** inside the application; REST Assured is on the classpath from the starter but unused, and no Postman collection is included.
