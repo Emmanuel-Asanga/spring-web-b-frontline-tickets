@@ -1,6 +1,6 @@
 # API Design Note — Claim a Ticket
 
-*Reviewed and approved by the mentor before implementation, including the assumptions **(A1)**–**(A6)** listed at the end.*
+*Reviewed and approved by the mentor before implementation, including the assumptions **(A1)**–**(A6)** listed at the end. A1 was later revised with the mentor: storage moved to PostgreSQL.*
 
 ## 1. Resource model
 A **claim** records one ticket issued to one buyer for one **ticket type** of one **event**. Ticket types are the ticket categories **(A2)**: each already belongs to an event and has its own price and capacity. A claim holds: `id`, `ticketReference`, `status` (`ISSUED`), buyer name and email **(A3)**, `eventId`, `ticketTypeId`, a snapshot of event name, ticket type name and **price at the time of claiming** **(A4)**, and `claimedAt`. Claims are append-only: never edited or deleted, so a disputed purchase can always be reconstructed.
@@ -50,13 +50,13 @@ The client cannot be sure a claim succeeded if the response is lost, so it retri
 Because the key is checked before stock and existence, a retry that arrives after the last ticket sold still receives the buyer's original ticket, not a false "sold out". Refused requests are not stored, so their retries are simply evaluated again; nothing was issued, so nothing can be duplicated.
 
 ## 6. Inventory and concurrency
-Tickets remaining = ticket type `capacity` − issued claims for it; at zero the claim is refused with 409. The count lives with the claims, not in `TicketType`, so the existing `PUT` (which rebuilds the ticket type) cannot reset it. Steps 2–4 run as one locked section in the service, so two buyers racing for the last ticket are handled one after the other: one gets 201, the other 409; two copies of the same request become one claim plus one replay. Storage stays in memory like the rest of the app **(A1)**.
+Tickets remaining = ticket type `capacity` − issued claims for it; at zero the claim is refused with 409. The count comes from the claims, not from a field in `TicketType`, so the existing `PUT` (which rewrites the ticket type) cannot reset it. Each claim runs in one database transaction that first **locks the ticket type's row**, so buyers racing for the last ticket of that type are handled one after the other: one gets 201, the other 409. Claims for different ticket types do not wait for each other. A **unique constraint** on the idempotency key is the final guard: if two copies of the same request ever slip past the lookup together, the database accepts only one, and the other is answered as a replay (or 422 if its details differ) **(A1)**.
 
 ## 7. Future ticket categories
 Standard, VIP and later categories are ticket types created with the existing `POST /api/events/{eventId}/ticket-types`, each with its own price and capacity. Claims and stock are per ticket type, so adding categories needs no change to the claim API.
 
 ## Assumptions (approved with the design)
-- **A1 Storage.** Claims stay in memory (as events do today): retry-safe and oversell-proof, but **lost on restart**. Surviving restarts would require moving the whole app to a database, as a separate change.
+- **A1 Storage (revised with the mentor).** All data (events, ticket types and claims) is stored in **PostgreSQL**, so claim history survives restarts. The schema and starter data are created by versioned migrations; the database password is read from a local `.env` file and never committed. The API contract above is unchanged by this decision. *(Originally: in memory, lost on restart.)*
 - **A2 Categories.** Existing ticket types are the categories; no new category model.
 - **A3 Buyer.** Name and email are the minimum to identify the buyer and reconstruct a purchase; no other personal data.
 - **A4 Snapshot.** Event name, ticket type name and price are copied into the claim so history survives the existing `DELETE` and later price edits. If the existing `PUT` lowers capacity below tickets issued, issued claims stay valid and new claims get 409.

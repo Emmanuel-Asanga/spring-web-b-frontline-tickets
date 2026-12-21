@@ -1,6 +1,10 @@
 package com.frontline.tickets.web;
 
+import com.frontline.tickets.exception.IdempotencyKeyReusedException;
+import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;
+import com.frontline.tickets.exception.SoldOutException;
+import com.frontline.tickets.model.IdempotencyKey;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -19,6 +23,21 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ApiError> notFound(NotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(SoldOutException.class)
+    public ResponseEntity<ApiError> soldOut(SoldOutException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ResponseEntity<ApiError> keyReused(IdempotencyKeyReusedException ex) {
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<ApiError> invalidKey(InvalidIdempotencyKeyException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Invalid request", Map.of(IdempotencyKey.HEADER, ex.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -1,44 +1,32 @@
 package com.frontline.tickets.repository;
 
 import com.frontline.tickets.model.TicketType;
-import org.springframework.stereotype.Repository;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-import java.math.BigDecimal;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
-@Repository
-public class TicketTypeRepository {
+public interface TicketTypeRepository extends JpaRepository<TicketType, Long> {
 
-    private final Map<Long, TicketType> store = new ConcurrentHashMap<>();
-    private final AtomicLong sequence = new AtomicLong();
+    /** All ticket types in id order, as the API has always listed them. */
+    @Override
+    @Query("select t from TicketType t order by t.id")
+    List<TicketType> findAll();
 
-    public TicketTypeRepository() {
-        save(new TicketType(null, 1L, "General admission", new BigDecimal("150.00"), 500));
-        save(new TicketType(null, 1L, "Early bird", new BigDecimal("100.00"), 50));
-        save(new TicketType(null, 2L, "Conference pass", new BigDecimal("300.00"), 5));
-    }
+    /** An event's ticket types in id order. */
+    @Query("select t from TicketType t where t.eventId = :eventId order by t.id")
+    List<TicketType> findByEventId(@Param("eventId") Long eventId);
 
-    public List<TicketType> findAll() {
-        return store.values().stream().sorted(Comparator.comparing(TicketType::getId)).toList();
-    }
-
-    public List<TicketType> findByEventId(Long eventId) {
-        return findAll().stream().filter(t -> t.getEventId().equals(eventId)).toList();
-    }
-
-    public Optional<TicketType> findById(Long id) { return Optional.ofNullable(store.get(id)); }
-
-    public TicketType save(TicketType t) {
-        Long id = t.getId() != null ? t.getId() : sequence.incrementAndGet();
-        TicketType saved = new TicketType(id, t.getEventId(), t.getName(), t.getPrice(), t.getCapacity());
-        store.put(id, saved);
-        return saved;
-    }
-
-    public void deleteById(Long id) { store.remove(id); }
+    /**
+     * Reads a ticket type and locks its row until the current transaction ends (SELECT ... FOR UPDATE).
+     * Claims for the same ticket type therefore run one after another, which is what makes the
+     * "tickets left?" check and the new claim safe against buyers racing for the last ticket.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TicketType t where t.id = :id")
+    Optional<TicketType> findByIdForUpdate(@Param("id") Long id);
 }
