@@ -11,3 +11,8 @@ target/
 # Secrets: keep them in a local .env file, never in Git
 .env
 .env.*
+
+# Agent skills (installed locally)
+.agents/
+.claude/
+skills-lock.json
