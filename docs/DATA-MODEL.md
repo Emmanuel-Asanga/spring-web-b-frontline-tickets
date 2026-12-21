@@ -2,6 +2,8 @@
 
 How Frontline Tickets' data is modelled, from the business view down to the PostgreSQL tables, and why the physical schema looks the way it does. Diagrams use Crow's Foot notation and render on GitHub. The schema itself is defined in [`V1__create_schema.sql`](../src/main/resources/db/migration/V1__create_schema.sql); the design reasoning is in [DESIGN-RATIONALE.md](DESIGN-RATIONALE.md).
 
+Static images of the same diagrams, for viewers that do not render Mermaid: [conceptual](images/erd-conceptual.png), [logical](images/erd-logical.png).
+
 **Reading Crow's Foot.** The symbol at each end of a line says how many of that entity take part: `||` exactly one, `|o` zero or one, `}|` one or more, `}o` zero or more. A **solid line** is a relationship the database enforces with a foreign key; a **dashed line** is a reference kept without one.
 
 ## 1. Conceptual model: the business view
