@@ -22,6 +22,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 /**
@@ -119,8 +120,16 @@ public class ClaimService {
         //    inside this transaction rather than at commit.
         Claim claim = new Claim(newTicketReference(), key.value(), ClaimStatus.ISSUED,
                 event.id(), event.name(), ticketType.getId(), ticketType.getName(), ticketType.getPrice(),
-                request.buyerName().trim(), request.buyerEmail().trim(), Instant.now(clock));
+                request.buyerName().trim(), request.buyerEmail().trim(), claimTime());
         return new ClaimOutcome(toResponse(claims.saveAndFlush(claim)), false);
+    }
+
+    /**
+     * Now, to the microsecond: the precision PostgreSQL stores. The first response is built from the
+     * value saved, while replays and reads return the stored value, so both must be identical.
+     */
+    private Instant claimTime() {
+        return Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
     }
 
     private ClaimOutcome replay(Claim original, ClaimFingerprint fingerprint) {

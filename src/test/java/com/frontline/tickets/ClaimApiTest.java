@@ -1,5 +1,6 @@
 package com.frontline.tickets;
 
+import com.frontline.tickets.support.MutableClock;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -9,6 +10,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -30,6 +34,9 @@ class ClaimApiTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private MutableClock clock;
 
     // --- Successful claims -------------------------------------------------------------------
 
@@ -76,6 +83,24 @@ class ClaimApiTest {
                 .andExpect(jsonPath("$.ticketReference").value(reference));
 
         mockMvc.perform(get("/api/claims/2")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aRetryReturnsExactlyTheSameBodyEvenWhenTheClockHasNanoseconds() throws Exception {
+        // PostgreSQL stores timestamps to the microsecond; a clock reading with nanoseconds must
+        // not make the first response differ from the replay and from a later read.
+        clock.setLocal(LocalDateTime.of(2026, 12, 1, 12, 0, 0, 123_456_789));
+
+        String first = claim(CLAIMS, "precise-purchase", AMA).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String replayed = claim(CLAIMS, "precise-purchase", AMA)
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn().getResponse().getContentAsString();
+        String readBack = mockMvc.perform(get("/api/claims/1")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(replayed).isEqualTo(first);
+        assertThat(readBack).isEqualTo(first);
     }
 
     @Test
