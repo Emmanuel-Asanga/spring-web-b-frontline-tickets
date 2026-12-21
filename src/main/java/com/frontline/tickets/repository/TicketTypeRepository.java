@@ -22,7 +22,8 @@ public interface TicketTypeRepository extends JpaRepository<TicketType, Long> {
     List<TicketType> findByEventId(@Param("eventId") Long eventId);
 
     /**
-     * Reads a ticket type and locks its row until the current transaction ends (SELECT ... FOR UPDATE).
+     * Reads a ticket type and locks its row until the current transaction ends (PostgreSQL:
+     * SELECT ... FOR NO KEY UPDATE).
      * Claims for the same ticket type therefore run one after another, which is what makes the
      * "tickets left?" check and the new claim safe against buyers racing for the last ticket.
      */
