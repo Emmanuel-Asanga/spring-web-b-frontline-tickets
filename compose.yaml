@@ -2,7 +2,7 @@
 # Creates the application database (frontline_tickets) and the test database (frontline_tickets_test).
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_USER: frontline
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example)}

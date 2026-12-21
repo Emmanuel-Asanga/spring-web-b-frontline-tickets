@@ -14,11 +14,28 @@ created by Flyway migrations in `src/main/resources/db/migration`.
 
 ## Running it
 
-Needs JDK 21, Maven and PostgreSQL 16. The simplest way to get PostgreSQL is Docker.
+Needs JDK 21, Maven and PostgreSQL (developed on 18, tested in CI on 16).
+
+**1. A database.** Either with Docker:
 
 ```bash
 cp .env.example .env     # then set your own DB_PASSWORD in .env (never commit .env)
 docker compose up -d     # PostgreSQL with the app database and the test database
+```
+
+or with a locally installed PostgreSQL, once, as the `postgres` admin user (`psql -U postgres -h localhost`):
+
+```sql
+CREATE ROLE frontline LOGIN PASSWORD 'choose-a-password';
+CREATE DATABASE frontline_tickets OWNER frontline;
+CREATE DATABASE frontline_tickets_test OWNER frontline;
+```
+
+then copy `.env.example` to `.env` and set `DB_PASSWORD` to that password.
+
+**2. Run it.**
+
+```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
 mvn test                 # runs all tests against the test database
 ```
