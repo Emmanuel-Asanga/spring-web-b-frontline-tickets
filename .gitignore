@@ -8,5 +8,6 @@ target/
 .settings/
 .DS_Store
 
-# Local configuration
-src/main/resources/application.properties
+# Secrets: keep them in a local .env file, never in Git
+.env
+.env.*
