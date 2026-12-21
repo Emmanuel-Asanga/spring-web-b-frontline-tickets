@@ -1,0 +1,51 @@
+# Testing
+
+## How to run
+
+Tests run against a real PostgreSQL. They use a separate database, `frontline_tickets_test`, which is wiped and rebuilt from the Flyway migrations for every Spring test context, so they never touch application data. Set up the database as in the [README](../README.md), then:
+
+```bash
+mvn test
+```
+
+Tests also run in CI (GitHub Actions) on every push and pull request to `main`, against a PostgreSQL service container.
+
+All tests run on a test clock fixed at **1 December 2026, 12:00 Accra time** (before both seeded events), so results do not depend on the real date. Individual tests move it when time matters.
+
+## What is covered
+
+48 tests, all passing on PostgreSQL 18 (development machine) and PostgreSQL 16 (CI).
+
+| Class | Tests | What it proves |
+|---|---|---|
+| `EventApiTest` | 5 | The original event endpoints. **Unchanged from the starter.** |
+| `TicketTypeApiTest` | 7 | The original ticket type endpoints. **Unchanged from the starter.** |
+| `ClaimApiTest` | 20 | The claim contract end to end: successful claim and its `Location`; reading a claim; **retry returns the original claim**; **retries do not use up tickets**; email case ignored for retries; **retry after sell-out still returns the original ticket**; same key with different details → 422; refused requests do not use up the key; sold out → 409; unknown event, ticket type, another event's ticket type and unknown claim → 404; invalid buyer details, missing/blank/oversized key, malformed JSON and non-numeric id → 400 with the standard error shape; a claim keeps what was bought after its ticket type is edited and deleted; lowering capacity below tickets issued keeps them and refuses new claims; existing endpoints keep their own malformed-body response. |
+| `ClaimSalesWindowTest` | 6 | Improvement: sold one second before the start; **refused at the exact start time**; refused after the start with nothing stored; a retry after the start returns the ticket bought before; other events still sell; claim time comes from the application clock. |
+| `ClaimConcurrencyTest` | 3 | Threads released at the same instant against the real database: **40 buyers for 5 tickets → exactly 5 issued**; 20 identical requests → 1 claim and 19 replays; one key sent to two ticket types at once → 1 claim. |
+| `ClaimRollbackTest` | 2 | Forces the race the unique constraint exists for: the losing transaction is **rolled back, leaves nothing behind**, and is answered from the winner (replay, or 422 if its details differ). |
+| `ClaimRepositoryTest` | 4 | Database guarantees on their own: the key and the ticket reference are each unique; a claim outlives its event and ticket type. |
+| `ClaimOpenApiTest` | 1 | The generated OpenAPI documents the required key header, both response headers, and 400/404/409/422 with the `ApiError` schema. |
+
+## Do the tests prove anything?
+
+During development the key protections were removed on purpose and the tests were run again. Each change was then reverted. These checks are not part of the build.
+
+| Change made on purpose | Result |
+|---|---|
+| Ticket type read without the row lock | Race test failed: **10, then 11 tickets sold** against a capacity of 5 |
+| Unique constraint on the idempotency key removed | 3 tests failed (`ClaimRepositoryTest`, both `ClaimRollbackTest` tests) |
+| Stock checked before the idempotency key | `retryAfterSellOutStillReturnsTheOriginalTicket` failed: 409 instead of the original 201 |
+| Sales-close check removed | 2 `ClaimSalesWindowTest` tests failed |
+| Sales closed only *after* the start time (off by one) | `refusesAClaimAtTheExactStartTime` failed |
+
+Restart survival was checked by hand once: a claim was made, the application fully stopped and started again, and the claim was still returned; retrying it returned `Idempotent-Replayed: true`, and the starter data was not loaded twice.
+
+## What is not covered
+
+- **Concurrency tests are probabilistic.** They release many threads at once and assert the invariants, but cannot force every interleaving. The one rare race that matters most (two copies reaching the INSERT together) is therefore also forced deterministically in `ClaimRollbackTest`.
+- **Time zone.** Accra is UTC+0, so the tests cannot tell "Accra time" apart from UTC; a wrong zone setting would not be detected.
+- **Existing `PUT`/`DELETE` racing a claim** on the same ticket type: relies on PostgreSQL row locking, no dedicated test.
+- **Restart survival is not automated**; it was checked manually as described above.
+- **No load or performance testing**, and no test of behaviour when the database is unavailable.
+- **API tests use MockMvc** inside the application; REST Assured is on the classpath from the starter but unused, and no Postman collection is included.

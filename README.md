@@ -66,6 +66,12 @@ The API description is at `http://localhost:8080/swagger-ui.html`.
 The website depends on the first ten endpoints; they behave exactly as before, and their
 original tests still pass unchanged. The claim endpoints are designed in `docs/API-DESIGN.md`.
 
+## Documentation
+
+- [docs/API-DESIGN.md](docs/API-DESIGN.md): the reviewed API design for claiming a ticket
+- [docs/DESIGN-RATIONALE.md](docs/DESIGN-RATIONALE.md): why it is built this way, and known limitations
+- [docs/TESTING.md](docs/TESTING.md): how to run the tests, what they cover and what they do not
+
 ## What to hand in
 
 See the lab brief. You will talk through your work in a live review.
